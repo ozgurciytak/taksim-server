@@ -276,13 +276,13 @@ app.get('/:collection', async (req, res) => {
   try {
     let query = `${table}?select=*`;
 
-    // Map common filter parameters
-    if (req.query.userId) query += `&user_id=eq.${encodeURIComponent(req.query.userId)}`;
-    if (req.query.driverId) query += `&driver_id=eq.${encodeURIComponent(req.query.driverId)}`;
-    if (req.query.ownerId) query += `&owner_id=eq.${encodeURIComponent(req.query.ownerId)}`;
-    if (req.query.postId) query += `&post_id=eq.${encodeURIComponent(req.query.postId)}`;
-    if (req.query.conversationId) query += `&conversation_id=eq.${encodeURIComponent(req.query.conversationId)}`;
-    if (req.query.type) query += `&post_type=eq.${encodeURIComponent(req.query.type)}`;
+    // Map common filter parameters based on actual table columns
+    if (req.query.userId && (table === 'posts' || table === 'payments')) query += `&user_id=eq.${encodeURIComponent(req.query.userId)}`;
+    if (req.query.driverId && (table === 'applications' || table === 'referanslar' || table === 'conversations')) query += `&driver_id=eq.${encodeURIComponent(req.query.driverId)}`;
+    if (req.query.ownerId && (table === 'applications' || table === 'vehicles' || table === 'conversations')) query += `&owner_id=eq.${encodeURIComponent(req.query.ownerId)}`;
+    if (req.query.postId && table === 'applications') query += `&post_id=eq.${encodeURIComponent(req.query.postId)}`;
+    if (req.query.conversationId && table === 'messages') query += `&conversation_id=eq.${encodeURIComponent(req.query.conversationId)}`;
+    if (req.query.type && table === 'posts') query += `&post_type=eq.${encodeURIComponent(req.query.type)}`;
 
     // Order / Sort
     if (req.query._sort) {
@@ -345,12 +345,25 @@ app.post('/:collection', async (req, res) => {
       created_at: new Date().toISOString()
     };
 
-    if (body.userId) rowPayload.user_id = body.userId;
-    if (body.driverId) rowPayload.driver_id = body.driverId;
-    if (body.ownerId) rowPayload.owner_id = body.ownerId;
-    if (body.postId) rowPayload.post_id = body.postId;
-    if (body.conversationId) rowPayload.conversation_id = body.conversationId;
-    if (body.type) rowPayload.post_type = body.type;
+    if (table === 'payments') {
+      if (body.userId) rowPayload.user_id = body.userId;
+    } else if (table === 'posts') {
+      if (body.userId) rowPayload.user_id = body.userId;
+      if (body.type) rowPayload.post_type = body.type;
+    } else if (table === 'applications') {
+      if (body.postId) rowPayload.post_id = body.postId;
+      if (body.driverId) rowPayload.driver_id = body.driverId;
+      if (body.ownerId) rowPayload.owner_id = body.ownerId;
+    } else if (table === 'referanslar') {
+      if (body.driverId) rowPayload.driver_id = body.driverId;
+    } else if (table === 'vehicles') {
+      if (body.ownerId) rowPayload.owner_id = body.ownerId;
+    } else if (table === 'conversations') {
+      if (body.driverId) rowPayload.driver_id = body.driverId;
+      if (body.ownerId) rowPayload.owner_id = body.ownerId;
+    } else if (table === 'messages') {
+      if (body.conversationId) rowPayload.conversation_id = body.conversationId;
+    }
 
     await supabaseFetch(table, {
       method: 'POST',
