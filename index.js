@@ -118,6 +118,11 @@ app.post('/auth/login', async (req, res) => {
     }
 
     const { password: _, ...safeUser } = userData;
+    // Tüm kullanıcılar otomatik olarak onaylı ve aktif kabul edilir
+    safeUser.isApproved = true;
+    if (safeUser.status !== 'passive') {
+      safeUser.status = 'active';
+    }
     res.json({ ...safeUser, id: userRow.id });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -134,6 +139,9 @@ app.get('/users', async (req, res) => {
     const rows = await supabaseFetch(query);
     const result = (rows || []).map(r => {
       const u = { ...(r.data || {}), id: r.id };
+      // Otomatik onaylı ve aktif
+      u.isApproved = true;
+      if (u.status !== 'passive') u.status = 'active';
       // Admin şifreyi görebilsin:
       u.password = u.plainPassword || '';
       return u;
@@ -151,6 +159,8 @@ app.get('/users/:id', async (req, res) => {
       return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
     }
     const u = { ...(rows[0].data || {}), id: rows[0].id };
+    u.isApproved = true;
+    if (u.status !== 'passive') u.status = 'active';
     u.password = u.plainPassword || '';
     res.json(u);
   } catch (err) {
@@ -164,9 +174,9 @@ app.post('/users', async (req, res) => {
     const id = body.id || String(Date.now());
     body.id = id;
 
-    // Şoförler ve tüm yeni kayıtlar varsayılan olarak otomatik aktif ve onaylı olsun
-    body.status = body.status || 'active';
-    body.isApproved = body.isApproved !== undefined ? body.isApproved : true;
+    // İstemciden ne gelirse gelsin tüm yeni hesapları otomatik ONAYLI ve AKTİF yap
+    body.status = 'active';
+    body.isApproved = true;
 
     if (body.password) {
       body.plainPassword = body.password; // Adminin görebilmesi için sakla
@@ -189,6 +199,8 @@ app.post('/users', async (req, res) => {
     });
 
     const safeUser = { ...body };
+    safeUser.isApproved = true;
+    safeUser.status = 'active';
     safeUser.password = body.plainPassword || '';
     res.status(201).json(safeUser);
   } catch (err) {
