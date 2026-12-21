@@ -137,7 +137,7 @@ app.use((req, res, next) => {
 
 // Health check
 app.get(['/', '/health'], (req, res) => {
-  res.json({ status: 'ok', service: 'Taksim Şoför Server API', version: '2.2.0', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'Taksim Şoför Server API', version: '2.3.0', timestamp: new Date().toISOString() });
 });
 
 // --- System Settings ---
@@ -343,6 +343,96 @@ app.delete('/users/:id', async (req, res) => {
     });
     res.json({ success: true });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Push Notifications (Expo Push API) ---
+app.post('/notifications/send', async (req, res) => {
+  try {
+    const { title, message, target = 'all', userId } = req.body || {};
+    if (!title || !message) {
+      return res.status(400).json({ error: 'Başlık ve mesaj zorunludur.' });
+    }
+
+    let query = 'users?select=id,role,data';
+    if (target === 'driver' || target === 'owner') {
+      query += `&role=eq.${encodeURIComponent(target)}`;
+    } else if (target === 'user' && userId) {
+      query += `&id=eq.${encodeURIComponent(userId)}`;
+    }
+
+    const rows = await supabaseFetch(query);
+    const tokenSet = new Set();
+    for (const row of rows || []) {
+      const token = row?.data?.expoPushToken;
+      if (
+        typeof token === 'string' &&
+        (token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken['))
+      ) {
+        tokenSet.add(token);
+      }
+    }
+
+    const tokens = Array.from(tokenSet);
+    if (tokens.length === 0) {
+      return res.json({
+        success: true,
+        sent: 0,
+        failed: 0,
+        totalTokens: 0,
+        message: 'Hedef kitlede kayıtlı bildirim cihazı bulunamadı.'
+      });
+    }
+
+    const messages = tokens.map(to => ({
+      to,
+      sound: 'default',
+      title: String(title).trim(),
+      body: String(message).trim(),
+      priority: 'high',
+      channelId: 'default'
+    }));
+
+    let sent = 0;
+    let failed = 0;
+    const chunkSize = 100;
+
+    for (let i = 0; i < messages.length; i += chunkSize) {
+      const chunk = messages.slice(i, i + chunkSize);
+      const expoRes = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Accept-encoding': 'gzip, deflate',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(chunk)
+      });
+
+      const expoJson = await expoRes.json().catch(() => ({}));
+      const tickets = Array.isArray(expoJson.data) ? expoJson.data : [];
+      for (const ticket of tickets) {
+        if (ticket && ticket.status === 'ok') {
+          sent++;
+        } else {
+          failed++;
+        }
+      }
+      if (tickets.length === 0) {
+        if (expoRes.ok) sent += chunk.length;
+        else failed += chunk.length;
+      }
+    }
+
+    res.json({
+      success: true,
+      sent,
+      failed,
+      totalTokens: tokens.length
+    });
+  } catch (err) {
+    console.error('Push notification send error:', err);
     res.status(500).json({ error: err.message });
   }
 });
