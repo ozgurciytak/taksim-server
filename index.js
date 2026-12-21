@@ -14,27 +14,7 @@ const NTFY_TOPIC = process.env.NTFY_TOPIC || 'taksim-yeni-kayit-9f4k2x8m';
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
 
-async function sendNewUserNotification(user) {
-  const roleLabel =
-    user.role === 'owner' ? 'Araç Sahibi' :
-    user.role === 'admin' ? 'Admin' :
-    'Şoför';
-
-  const dateStr = new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
-  const lines = [
-    `Rol: ${roleLabel}`,
-    `Ad Soyad: ${user.fullName || '-'}`,
-    `Telefon: ${user.phone || '-'}`,
-    `E-posta: ${user.email || '-'}`
-  ];
-  if (user.plateNumber) {
-    lines.push(`Plaka: ${user.plateNumber}`);
-  }
-  lines.push(`Tarih: ${dateStr}`);
-
-  const title = `Taksim Şoför - Yeni ${roleLabel} Kaydı`;
-  const message = lines.join('\n');
-
+async function sendNotification(title, message, tags = []) {
   const tasks = [];
 
   if (NTFY_TOPIC) {
@@ -47,7 +27,7 @@ async function sendNewUserNotification(user) {
           title,
           message,
           priority: 4,
-          tags: ['taxi', 'bust_in_silhouette']
+          tags
         }),
         signal: AbortSignal.timeout(3000)
       }).catch(err => console.error('ntfy notification error:', err.message))
@@ -71,6 +51,48 @@ async function sendNewUserNotification(user) {
   if (tasks.length > 0) {
     await Promise.allSettled(tasks);
   }
+}
+
+async function sendNewUserNotification(user) {
+  const roleLabel =
+    user.role === 'owner' ? 'Araç Sahibi' :
+    user.role === 'admin' ? 'Admin' :
+    'Şoför';
+
+  const dateStr = new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
+  const lines = [
+    `Rol: ${roleLabel}`,
+    `Ad Soyad: ${user.fullName || '-'}`,
+    `Telefon: ${user.phone || '-'}`,
+    `E-posta: ${user.email || '-'}`
+  ];
+  if (user.plateNumber) {
+    lines.push(`Plaka: ${user.plateNumber}`);
+  }
+  lines.push(`Tarih: ${dateStr}`);
+
+  const title = `Taksim Şoför - Yeni ${roleLabel} Kaydı`;
+  await sendNotification(title, lines.join('\n'), ['taxi', 'bust_in_silhouette']);
+}
+
+async function sendHavaleNotification(payment) {
+  const dateStr = new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
+  const amountText = payment.amount !== undefined && payment.amount !== null
+    ? `${payment.amount} TL`
+    : '-';
+
+  const lines = [
+    `Ad Soyad: ${payment.userName || '-'}`,
+    `Tutar: ${amountText}`
+  ];
+  if (payment.tcNo) {
+    lines.push(`TC No: ${payment.tcNo}`);
+  }
+  lines.push(`Durum: Onay Bekliyor`);
+  lines.push(`Tarih: ${dateStr}`);
+
+  const title = 'Taksim Şoför - Yeni Havale Bildirimi';
+  await sendNotification(title, lines.join('\n'), ['moneybag', 'bank']);
 }
 
 // Helper for Supabase REST API requests
@@ -115,7 +137,7 @@ app.use((req, res, next) => {
 
 // Health check
 app.get(['/', '/health'], (req, res) => {
-  res.json({ status: 'ok', service: 'Taksim Şoför Server API', version: '2.1.0', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'Taksim Şoför Server API', version: '2.2.0', timestamp: new Date().toISOString() });
 });
 
 // --- System Settings ---
@@ -438,6 +460,10 @@ app.post('/:collection', async (req, res) => {
       method: 'POST',
       body: JSON.stringify(rowPayload)
     });
+
+    if (table === 'payments' && body.type === 'havale') {
+      await sendHavaleNotification(body);
+    }
 
     res.status(201).json(body);
   } catch (err) {
