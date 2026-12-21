@@ -32,7 +32,7 @@ async function sendNewUserNotification(user) {
   }
   lines.push(`Tarih: ${dateStr}`);
 
-  const title = `Taksim - Yeni ${roleLabel} Kaydı`;
+  const title = `Taksim Şoför - Yeni ${roleLabel} Kaydı`;
   const message = lines.join('\n');
 
   const tasks = [];
@@ -115,7 +115,7 @@ app.use((req, res, next) => {
 
 // Health check
 app.get(['/', '/health'], (req, res) => {
-  res.json({ status: 'ok', service: 'Taksim Server API', version: '2.1.0', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'Taksim Şoför Server API', version: '2.1.0', timestamp: new Date().toISOString() });
 });
 
 // --- System Settings ---
