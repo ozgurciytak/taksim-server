@@ -10,6 +10,69 @@ const SUPABASE_URL = process.env.SUPABASE_URL || 'https://gvhcjdolbelygfmmmhzg.s
 const SUPABASE_KEY = process.env.SUPABASE_KEY || Buffer.from('c2Jfc2VjcmV0X1NtY2V3UzJvVG9mbXRRUjRleFJud1FfeE1OcEphdS0=', 'base64').toString('utf-8');
 const API_KEY = process.env.API_KEY || 'taksim-secret-key-2024';
 
+const NTFY_TOPIC = process.env.NTFY_TOPIC || 'taksim-yeni-kayit-9f4k2x8m';
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
+
+async function sendNewUserNotification(user) {
+  const roleLabel =
+    user.role === 'owner' ? 'Araç Sahibi' :
+    user.role === 'admin' ? 'Admin' :
+    'Şoför';
+
+  const dateStr = new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
+  const lines = [
+    `Rol: ${roleLabel}`,
+    `Ad Soyad: ${user.fullName || '-'}`,
+    `Telefon: ${user.phone || '-'}`,
+    `E-posta: ${user.email || '-'}`
+  ];
+  if (user.plateNumber) {
+    lines.push(`Plaka: ${user.plateNumber}`);
+  }
+  lines.push(`Tarih: ${dateStr}`);
+
+  const title = `Taksim - Yeni ${roleLabel} Kaydı`;
+  const message = lines.join('\n');
+
+  const tasks = [];
+
+  if (NTFY_TOPIC) {
+    tasks.push(
+      fetch('https://ntfy.sh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: NTFY_TOPIC,
+          title,
+          message,
+          priority: 4,
+          tags: ['taxi', 'bust_in_silhouette']
+        }),
+        signal: AbortSignal.timeout(3000)
+      }).catch(err => console.error('ntfy notification error:', err.message))
+    );
+  }
+
+  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
+    tasks.push(
+      fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: TELEGRAM_CHAT_ID,
+          text: `${title}\n\n${message}`
+        }),
+        signal: AbortSignal.timeout(3000)
+      }).catch(err => console.error('Telegram notification error:', err.message))
+    );
+  }
+
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+}
+
 // Helper for Supabase REST API requests
 async function supabaseFetch(endpoint, options = {}) {
   const url = `${SUPABASE_URL}/rest/v1/${endpoint}`;
@@ -196,6 +259,12 @@ app.post('/users', async (req, res) => {
         role,
         data: body
       })
+    });
+
+    await sendNewUserNotification({
+      ...body,
+      email,
+      role
     });
 
     const safeUser = { ...body };
